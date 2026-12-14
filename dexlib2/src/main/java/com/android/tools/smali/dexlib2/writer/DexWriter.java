@@ -36,6 +36,7 @@ import com.android.tools.smali.dexlib2.MethodHandleType;
 import com.android.tools.smali.dexlib2.Opcode;
 import com.android.tools.smali.dexlib2.Opcodes;
 import com.android.tools.smali.dexlib2.ReferenceType;
+import com.android.tools.smali.dexlib2.VersionMap;
 import com.android.tools.smali.dexlib2.dexbacked.raw.CallSiteIdItem;
 import com.android.tools.smali.dexlib2.dexbacked.raw.ClassDefItem;
 import com.android.tools.smali.dexlib2.dexbacked.raw.FieldIdItem;
@@ -305,8 +306,14 @@ public abstract class DexWriter<
         }
     }
 
+    private int getHeaderSize() {
+        return VersionMap.mapApiToDexVersion(opcodes.api) >= 41
+                ? HeaderItem.V41_ITEM_SIZE
+                : HeaderItem.ITEM_SIZE;
+    }
+
     private int getDataSectionOffset() {
-        return HeaderItem.ITEM_SIZE +
+        return getHeaderSize() +
                 stringSection.getItemCount() * StringIdItem.ITEM_SIZE +
                 typeSection.getItemCount() * TypeIdItem.ITEM_SIZE +
                 protoSection.getItemCount() * ProtoIdItem.ITEM_SIZE +
@@ -379,7 +386,7 @@ public abstract class DexWriter<
             int dataSectionOffset = getDataSectionOffset();
 
             try (DexDataWriter headerWriter = outputAt(dest, 0);
-                 DexDataWriter indexWriter = outputAt(dest, HeaderItem.ITEM_SIZE);
+                 DexDataWriter indexWriter = outputAt(dest, getHeaderSize());
                  DexDataWriter offsetWriter = outputAt(dest, dataSectionOffset)) {
                 writeStrings(indexWriter, offsetWriter);
                 writeTypes(indexWriter);
@@ -1657,7 +1664,7 @@ public abstract class DexWriter<
         writer.write(new byte[20]);
 
         writer.writeInt(fileSize);
-        writer.writeInt(HeaderItem.ITEM_SIZE);
+        writer.writeInt(getHeaderSize());
         writer.writeInt(HeaderItem.LITTLE_ENDIAN_TAG);
 
         // link
@@ -1677,8 +1684,15 @@ public abstract class DexWriter<
         writeSectionInfo(writer, classSection.getItems().size(), classIndexSectionOffset);
 
         // data section
-        writer.writeInt(fileSize - dataOffset);
-        writer.writeInt(dataOffset);
+        if (VersionMap.mapApiToDexVersion(opcodes.api) >= 41) {
+            writer.writeInt(0);
+            writer.writeInt(0);
+            writer.writeInt(fileSize);
+            writer.writeInt(0);
+        } else {
+            writer.writeInt(fileSize - dataOffset);
+            writer.writeInt(dataOffset);
+        }
     }
 
     private void writeSectionInfo(DexDataWriter writer, int numItems, int offset) throws IOException {

@@ -30,6 +30,8 @@
 
 package com.android.tools.smali.baksmali.formatter;
 
+import com.android.tools.smali.baksmali.BaksmaliOptions;
+import com.android.tools.smali.baksmali.BaksmaliTestUtils;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableCallSiteReference;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableFieldReference;
 import com.android.tools.smali.dexlib2.immutable.reference.ImmutableMethodHandleReference;
@@ -371,6 +373,108 @@ public class BaksmaliWriterTest {
         writer.writeUnsignedIntAsDec(value);
         writer.close();
         return output.toString();
+    }
+
+    @Test
+    public void testWriteSimpleName_withDex042AndAngleBrackets() throws IOException {
+        Assert.assertEquals("`<init>`", performWriteSimpleName("<init>"));
+        Assert.assertEquals("`<clinit>`", performWriteSimpleName("<clinit>"));
+        Assert.assertEquals("`<foo>`", performWriteSimpleName("<foo>"));
+        Assert.assertEquals("`a<b`", performWriteSimpleName("a<b"));
+        Assert.assertEquals("`a>b`", performWriteSimpleName("a>b"));
+        Assert.assertEquals("`foo(bar)+1`", performWriteSimpleName("foo(bar)+1"));
+        Assert.assertEquals("`a\\nb\\`c\\\\d\\u0001`", performWriteSimpleName("a\nb`c\\d\u0001"));
+
+        BaksmaliWriter writer = new BaksmaliWriter(output);
+        writer.writeFieldDescriptor(new ImmutableFieldReference(
+                "Lpkg/<Class>/Bar<1>;", "field<1>", "Lpkg/Type>2;"));
+        Assert.assertEquals("Lpkg/`<Class>`/`Bar<1>`;->`field<1>`:Lpkg/`Type>2`;",
+                output.toString());
+    }
+
+    @Test
+    public void testWriteSimpleName_invalid() throws IOException {
+        String[] invalidNames = new String[] {
+                "", "a.b", "a;b", "a[b", "a/b", "a\u0000b", "a b.c", "\ud800", "\udc00"
+        };
+        for (String name : invalidNames) {
+            try {
+                performWriteSimpleName(name);
+                Assert.fail("Expected IllegalArgumentException for: " + name);
+            } catch (IllegalArgumentException expected) {
+                // expected
+            }
+        }
+    }
+
+    @Test
+    public void testWriteMethodName_specialAndDex042() throws IOException {
+        Assert.assertEquals("<init>", performWriteMethodName("<init>"));
+        Assert.assertEquals("<clinit>", performWriteMethodName("<clinit>"));
+        Assert.assertEquals("`foo(bar)+1`", performWriteMethodName("foo(bar)+1"));
+
+        BaksmaliWriter writer = new BaksmaliWriter(output);
+        writer.writeMethodDescriptor(new ImmutableMethodReference(
+                "Lpkg/<Class>;", "<init>", ImmutableList.of("I"), "V"));
+        Assert.assertEquals("Lpkg/`<Class>`;-><init>(I)V", output.toString());
+    }
+
+    @Test
+    public void testWriteMethodName_invalid() throws IOException {
+        String[] invalidMethodNames = new String[] {
+                "", "<foo>", "a<b", "a>b", "<init>x", "x<clinit>",
+                "a.b", "a;b", "a[b", "a/b", "a\u0000b", "a b<c", "\ud800", "\udc00"
+        };
+        for (String name : invalidMethodNames) {
+            try {
+                performWriteMethodName(name);
+                Assert.fail("Expected IllegalArgumentException for: " + name);
+            } catch (IllegalArgumentException expected) {
+                // expected
+            }
+        }
+    }
+
+    @Test
+    public void testRoundtrip_dex042SimpleName() throws Exception {
+        String smali = "" +
+                ".class public abstract Lpkg/`<Foo>`/`Bar<1>(x)`;\n" +
+                ".super Ljava/lang/Object;\n" +
+                ".field public static `<init>`:I\n" +
+                ".field public static `a\\nb\\`c\\\\d\\u0001`:Ljava/lang/String;\n" +
+                ".field public static `field<1>`:I\n" +
+                ".method static constructor <clinit>()V\n" +
+                "    .registers 0\n" +
+                "    return-void\n" +
+                ".end method\n" +
+                ".method public constructor <init>()V\n" +
+                "    .registers 1\n" +
+                "    invoke-direct {p0}, Ljava/lang/Object;-><init>()V\n" +
+                "    return-void\n" +
+                ".end method\n" +
+                ".method public static `foo(bar)+1`()V\n" +
+                "    .registers 0\n" +
+                "    return-void\n" +
+                ".end method\n" +
+                ".method public abstract `abs(1)`()Lpkg/`<Foo>`/`Bar<1>(x)`;\n" +
+                ".end method\n";
+        BaksmaliOptions options = new BaksmaliOptions();
+        options.apiLevel = 38;
+        BaksmaliTestUtils.assertSmaliCompiledEquals(smali, smali, options, true);
+    }
+
+    private String performWriteSimpleName(String name) throws IOException {
+        StringWriter sw = new StringWriter();
+        BaksmaliWriter writer = new BaksmaliWriter(sw);
+        writer.writeSimpleName(name);
+        return sw.toString();
+    }
+
+    private String performWriteMethodName(String name) throws IOException {
+        StringWriter sw = new StringWriter();
+        BaksmaliWriter writer = new BaksmaliWriter(sw);
+        writer.writeMethodName(name);
+        return sw.toString();
     }
 
     private ImmutableMethodReference getMethodReferenceWithSpaces() {

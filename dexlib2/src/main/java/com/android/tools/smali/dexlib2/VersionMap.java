@@ -47,6 +47,8 @@ public class VersionMap {
                 return 34;
             case 41:
                 return 35;
+            case 42:
+                return 38;
             default:
                 return NO_VERSION;
         }
@@ -73,7 +75,11 @@ public class VersionMap {
             case 34:  // Android U/14
                 return 40;
             case 35:  // Android V/15
+            case 36:  // Android B/16
+            case 37:  // Android C/17
                 return 41;
+            case 38:  // Android D/18
+                return 42;
         }
         return NO_VERSION;
     }

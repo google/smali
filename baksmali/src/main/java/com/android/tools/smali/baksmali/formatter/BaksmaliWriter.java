@@ -73,6 +73,21 @@ import static java.lang.Math.abs;
  */
 public class BaksmaliWriter extends DexFormattedWriter {
 
+    // Non-ASCII BMP ranges allowed in an unquoted DEX SimpleName
+    // (see https://source.android.com/docs/core/runtime/dex-format#simplename).
+    private static final char UNQUOTED_SIMPLE_NAME_LATIN_SUPPLEMENT_START = 0x00a1;
+    private static final char UNQUOTED_SIMPLE_NAME_GREEK_EXTENDED_END = 0x1fff;
+    private static final char UNQUOTED_SIMPLE_NAME_PUNCTUATION_1_START = 0x2010;
+    private static final char UNQUOTED_SIMPLE_NAME_PUNCTUATION_1_END = 0x2027;
+    private static final char UNQUOTED_SIMPLE_NAME_PUNCTUATION_2_START = 0x2030;
+    private static final char UNQUOTED_SIMPLE_NAME_BEFORE_SURROGATES_END = 0xd7ff;
+    private static final char UNQUOTED_SIMPLE_NAME_AFTER_SURROGATES_START = 0xe000;
+    private static final char UNQUOTED_SIMPLE_NAME_BMP_END = 0xffef;
+
+    private static final char ASCII_PRINTABLE_START = 0x20;
+    private static final char ASCII_DEL = 0x7f;
+    private static final char C1_CONTROL_END = 0x9f;
+
     @Nullable private final String classContext;
 
     protected final char[] buffer = new char[24];
@@ -116,32 +131,44 @@ public class BaksmaliWriter extends DexFormattedWriter {
         writer.write(type.charAt(0));
 
         int startIndex = 1;
-        boolean hasSpace = false;
+        boolean needsQuoting = false;
         int i;
         for (i = startIndex; i < type.length(); i++) {
             char c = type.charAt(i);
 
-            if (Character.getType(c) == Character.SPACE_SEPARATOR) {
-                hasSpace = true;
-            } else if (c == '/') {
+            if (c == '/') {
                 if (i == startIndex) {
                     throw new IllegalArgumentException(
                             String.format("Invalid type string: %s", type));
                 }
 
-                writeSimpleName(type.subSequence(startIndex, i), hasSpace);
+                writeSimpleName(type.subSequence(startIndex, i), needsQuoting);
                 writer.write(type.charAt(i));
-                hasSpace = false;
-                startIndex = i+1;
+                needsQuoting = false;
+                startIndex = i + 1;
             } else if (c == ';') {
                 if (i == startIndex) {
                     throw new IllegalArgumentException(
                             String.format("Invalid type string: %s", type));
                 }
 
-                writeSimpleName(type.subSequence(startIndex, i), hasSpace);
+                writeSimpleName(type.subSequence(startIndex, i), needsQuoting);
                 writer.write(type.charAt(i));
                 break;
+            } else if (c == '.' || c == '[' || c == '\u0000') {
+                throw new IllegalArgumentException(
+                        String.format("Invalid type string: %s", type));
+            } else if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= type.length() || !Character.isLowSurrogate(type.charAt(i + 1))) {
+                    throw new IllegalArgumentException(
+                            String.format("Invalid type string: %s", type));
+                }
+                i++;
+            } else if (Character.isLowSurrogate(c)) {
+                throw new IllegalArgumentException(
+                        String.format("Invalid type string: %s", type));
+            } else if (isQuotedSimpleNameChar(c)) {
+                needsQuoting = true;
             }
         }
 
@@ -151,16 +178,77 @@ public class BaksmaliWriter extends DexFormattedWriter {
         }
     }
 
-    @Override
-    public void writeSimpleName(CharSequence simpleName) throws IOException {
-        boolean hasSpace = false;
-        for (int i = 0; i < simpleName.length(); i++) {
-            if (Character.getType(simpleName.charAt(i)) == Character.SPACE_SEPARATOR) {
-                hasSpace = true;
-                break;
+    private static boolean isInvalidUnqualifiedNameChar(char c) {
+        return c == '.' || c == ';' || c == '[' || c == '/' || c == '\u0000';
+    }
+
+    private static boolean isQuotedSimpleNameChar(char c) {
+        if ((c >= 'A' && c <= 'Z')
+                || (c >= 'a' && c <= 'z')
+                || (c >= '0' && c <= '9')
+                || c == '$'
+                || c == '-'
+                || c == '_') {
+            return false;
+        }
+        if (Character.getType(c) == Character.SPACE_SEPARATOR) {
+            return true;
+        }
+        return !((c >= UNQUOTED_SIMPLE_NAME_LATIN_SUPPLEMENT_START
+                        && c <= UNQUOTED_SIMPLE_NAME_GREEK_EXTENDED_END)
+                || (c >= UNQUOTED_SIMPLE_NAME_PUNCTUATION_1_START
+                        && c <= UNQUOTED_SIMPLE_NAME_PUNCTUATION_1_END)
+                || (c >= UNQUOTED_SIMPLE_NAME_PUNCTUATION_2_START
+                        && c <= UNQUOTED_SIMPLE_NAME_BEFORE_SURROGATES_END)
+                || (c >= UNQUOTED_SIMPLE_NAME_AFTER_SURROGATES_START
+                        && c <= UNQUOTED_SIMPLE_NAME_BMP_END));
+    }
+
+    private static boolean validateAndCheckQuoting(CharSequence name, boolean isMethodName) {
+        if (name.length() == 0) {
+            throw new IllegalArgumentException(
+                    isMethodName ? "Invalid method name: " : "Invalid simple name: ");
+        }
+        boolean needsQuoting = false;
+        for (int i = 0; i < name.length(); i++) {
+            char c = name.charAt(i);
+            if (isInvalidUnqualifiedNameChar(c) || (isMethodName && (c == '<' || c == '>'))) {
+                throw new IllegalArgumentException(String.format(
+                        isMethodName ? "Invalid method name: %s" : "Invalid simple name: %s",
+                        name));
+            }
+            if (Character.isHighSurrogate(c)) {
+                if (i + 1 >= name.length() || !Character.isLowSurrogate(name.charAt(i + 1))) {
+                    throw new IllegalArgumentException(String.format(
+                            isMethodName ? "Invalid method name: %s" : "Invalid simple name: %s",
+                            name));
+                }
+                i++;
+            } else if (Character.isLowSurrogate(c)) {
+                throw new IllegalArgumentException(String.format(
+                        isMethodName ? "Invalid method name: %s" : "Invalid simple name: %s",
+                        name));
+            } else if (isQuotedSimpleNameChar(c)) {
+                needsQuoting = true;
             }
         }
-        writeSimpleName(simpleName, hasSpace);
+        return needsQuoting;
+    }
+
+    @Override
+    public void writeSimpleName(CharSequence simpleName) throws IOException {
+        boolean needsQuoting = validateAndCheckQuoting(simpleName, false);
+        writeSimpleName(simpleName, needsQuoting);
+    }
+
+    @Override
+    public void writeMethodName(CharSequence methodName) throws IOException {
+        if ("<init>".contentEquals(methodName) || "<clinit>".contentEquals(methodName)) {
+            writeSimpleName(methodName, false);
+            return;
+        }
+        boolean needsQuoting = validateAndCheckQuoting(methodName, true);
+        writeSimpleName(methodName, needsQuoting);
     }
 
     /**
@@ -173,13 +261,49 @@ public class BaksmaliWriter extends DexFormattedWriter {
      * @param simpleName The simple name to write. See: <a href="https://source.android.com/devices/tech/dalvik/dex-format#simplename">https://source.android.com/devices/tech/dalvik/dex-format#simplename</a>
      */
     public void writeSimpleName(CharSequence simpleName, boolean quoted) throws IOException {
-        if (quoted) {
-            writer.write('`');
+        if (!quoted) {
+            writer.append(simpleName);
+            return;
         }
-        writer.append(simpleName);
-        if (quoted) {
-            writer.write('`');
+        writer.write('`');
+        for (int i = 0; i < simpleName.length(); i++) {
+            char c = simpleName.charAt(i);
+            switch (c) {
+                case '\b':
+                    writer.write("\\b");
+                    break;
+                case '\t':
+                    writer.write("\\t");
+                    break;
+                case '\n':
+                    writer.write("\\n");
+                    break;
+                case '\f':
+                    writer.write("\\f");
+                    break;
+                case '\r':
+                    writer.write("\\r");
+                    break;
+                case '`':
+                    writer.write("\\`");
+                    break;
+                case '\\':
+                    writer.write("\\\\");
+                    break;
+                default:
+                    if (c < ASCII_PRINTABLE_START || (c >= ASCII_DEL && c <= C1_CONTROL_END)) {
+                        writer.write("\\u");
+                        writer.write(Character.forDigit(c >> 12, 16));
+                        writer.write(Character.forDigit((c >> 8) & 0x0f, 16));
+                        writer.write(Character.forDigit((c >> 4) & 0x0f, 16));
+                        writer.write(Character.forDigit(c & 0x0f, 16));
+                    } else {
+                        writer.write(c);
+                    }
+                    break;
+            }
         }
+        writer.write('`');
     }
 
     public void writeEncodedValue(EncodedValue encodedValue) throws IOException {

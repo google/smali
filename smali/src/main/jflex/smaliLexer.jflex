@@ -215,6 +215,83 @@ import static com.android.tools.smali.smali.smaliParser.*;
         return processQuotedSimpleName(text);
     }
 
+    private String unescapeQuotedSimpleName(String text, String[] errorOut) {
+        // strip backticks and unescape
+        StringBuilder out = new StringBuilder(text.length() - 2);
+        int end = text.length() - 1;
+        for (int i = 1; i < end; i++) {
+            char c = text.charAt(i);
+            if (c == '\\') {
+                char next = text.charAt(++i);
+                switch (next) {
+                    case 'b':
+                        out.append('\b');
+                        break;
+                    case 't':
+                        out.append('\t');
+                        break;
+                    case 'n':
+                        out.append('\n');
+                        break;
+                    case 'f':
+                        out.append('\f');
+                        break;
+                    case 'r':
+                        out.append('\r');
+                        break;
+                    case '`':
+                        out.append('`');
+                        break;
+                    case '\\':
+                        out.append('\\');
+                        break;
+                    case 'u':
+                        out.append((char) Integer.parseInt(text.substring(i + 1, i + 5), 16));
+                        i += 4;
+                        break;
+                    default:
+                        throw new AssertionError("Unexpected escape: \\" + next);
+                }
+            } else {
+                out.append(c);
+            }
+        }
+        String result = out.toString();
+        if (errorOut[0] == null) {
+            for (int i = 0; i < result.length(); i++) {
+                char c = result.charAt(i);
+                if (c == '\u0000' || c == '.' || c == '/' || c == ';' || c == '[') {
+                    errorOut[0] = "invalid character in simple name: '" + c + "'";
+                    break;
+                }
+                if (Character.isHighSurrogate(c)) {
+                    if (i + 1 >= result.length() || !Character.isLowSurrogate(result.charAt(i + 1))) {
+                        errorOut[0] = "unpaired surrogate in simple name";
+                        break;
+                    }
+                    i++;
+                } else if (Character.isLowSurrogate(c)) {
+                    errorOut[0] = "unpaired surrogate in simple name";
+                    break;
+                }
+            }
+        }
+        return result;
+    }
+
+    private String processQuotedSimpleNameAllChars(String text) {
+        String[] error = new String[1];
+        if (apiLevel < 38) {
+            error[0] = "arbitrary characters in class descriptors and member names are not supported " +
+                "prior to API level 38/dex version 042";
+        }
+        String result = unescapeQuotedSimpleName(text, error);
+        if (error[0] != null) {
+            setStateBasedTokenError(error[0]);
+        }
+        return result;
+    }
+
     private int stopIndex() {
       // jflex yychar is long, but antlr CommonToken only takes an int for
       // stopIndex.
@@ -253,17 +330,16 @@ Float3 = -? {HexPrefix} {HexDigit}+ "." {HexDigit}* {BinaryExponent}
 Float4 = -? {HexPrefix} "." {HexDigit}+ {BinaryExponent}
 Float =  {Float1} | {Float2} | {Float3} | {Float4}
 
-HighSurrogate = [\ud800-\udbff]
-
-LowSurrogate = [\udc00-\udfff]
-
-SimpleNameCharacter = ({HighSurrogate} {LowSurrogate}) | [A-Za-z0-9$\-_\u00a1-\u1fff\u2010-\u2027\u2030-\ud7ff\ue000-\uffef]
+SimpleNameCharacter = [A-Za-z0-9$\-_\u00a1-\u1fff\u2010-\u2027\u2030-\ud7ff\ue000-\uffef\U010000-\U10ffff]
 UnicodeSpace = [\u0020\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000] /* Zs category */
+SimpleNameEscape = "\\" ([btnfr`\\] | "u" {HexDigits})
+SimpleNameQuotedCharacter = [\u0001-\u0009\u000b-\u000c\u000e-\u002d\u0030-\u003a\u003c-\u005a\u005d-\u005f\u0061-\ud7ff\ue000-\uffff\U010000-\U10ffff]
 
 SimpleNameRaw = {SimpleNameCharacter}+
 SimpleNameQuoted = [`] {SimpleNameCharacter}+ [`]
 SimpleNameQuotedWithSpaces = [`] ({SimpleNameCharacter} | {UnicodeSpace})+ [`]
-SimpleName = {SimpleNameRaw} | {SimpleNameQuoted} | {SimpleNameQuotedWithSpaces}
+SimpleNameQuotedAllChars = [`] ({SimpleNameQuotedCharacter} | {SimpleNameEscape})+ [`]
+SimpleName = {SimpleNameRaw} | {SimpleNameQuoted} | {SimpleNameQuotedWithSpaces} | {SimpleNameQuotedAllChars}
 
 PrimitiveType = [ZBSCIJFD]
 
@@ -379,6 +455,11 @@ Type = {PrimitiveType} | {ClassDescriptor} | {ArrayPrefix} ({ClassDescriptor} | 
         sb.append(processQuotedSimpleNameWithSpaces(yytext().substring(1)));
         yybegin(CLASS_DESCRIPTOR_REMAINING);
     }
+    "L" {SimpleNameQuotedAllChars} {
+        sb.append("L");
+        sb.append(processQuotedSimpleNameAllChars(yytext().substring(1)));
+        yybegin(CLASS_DESCRIPTOR_REMAINING);
+    }
 }
 
 <CLASS_DESCRIPTOR_REMAINING> {
@@ -392,6 +473,10 @@ Type = {PrimitiveType} | {ClassDescriptor} | {ArrayPrefix} ({ClassDescriptor} | 
     "/" {SimpleNameQuotedWithSpaces} {
         sb.append("/");
         sb.append(processQuotedSimpleNameWithSpaces(yytext().substring(1)));
+    }
+    "/" {SimpleNameQuotedAllChars} {
+        sb.append("/");
+        sb.append(processQuotedSimpleNameAllChars(yytext().substring(1)));
     }
 
     ";" {
@@ -775,7 +860,26 @@ Type = {PrimitiveType} | {ClassDescriptor} | {ArrayPrefix} ({ClassDescriptor} | 
 
     {SimpleNameRaw} { return newToken(SIMPLE_NAME, yytext()); }
     {SimpleNameQuoted} { return newToken(SIMPLE_NAME, processQuotedSimpleName(yytext())); }
-    {SimpleNameQuotedWithSpaces} { return newToken(SIMPLE_NAME, processQuotedSimpleNameWithSpaces(yytext())); }
+    {SimpleNameQuotedWithSpaces} {
+        String result = processQuotedSimpleName(yytext());
+        if (apiLevel < 30) {
+            return invalidToken("spaces in class descriptors and member names are not supported prior to API " +
+                "level 30/dex version 040", result);
+        }
+        return newToken(SIMPLE_NAME, result);
+    }
+    {SimpleNameQuotedAllChars} {
+        String[] error = new String[1];
+        if (apiLevel < 38) {
+            error[0] = "arbitrary characters in class descriptors and member names are not supported " +
+                "prior to API level 38/dex version 042";
+        }
+        String result = unescapeQuotedSimpleName(yytext(), error);
+        if (error[0] != null) {
+            return invalidToken(error[0], result);
+        }
+        return newToken(SIMPLE_NAME, result);
+    }
     "<" {SimpleNameRaw} ">" { return newToken(MEMBER_NAME); }
 }
 
