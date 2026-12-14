@@ -81,7 +81,7 @@ public class DexFormattedWriter extends Writer {
     public void writeMethodDescriptor(MethodReference methodReference) throws IOException {
         writeType(methodReference.getDefiningClass());
         writer.write("->");
-        writeSimpleName(methodReference.getName());
+        writeMethodName(methodReference.getName());
         writer.write('(');
         for (CharSequence paramType: methodReference.getParameterTypes()) {
             writeType(paramType);
@@ -96,7 +96,7 @@ public class DexFormattedWriter extends Writer {
      * <p>The short method descriptor elides the class that the field is a member of.
      */
     public void writeShortMethodDescriptor(MethodReference methodReference) throws IOException {
-        writeSimpleName(methodReference.getName());
+        writeMethodName(methodReference.getName());
         writer.write('(');
         for (CharSequence paramType: methodReference.getParameterTypes()) {
             writeType(paramType);
@@ -259,6 +259,15 @@ public class DexFormattedWriter extends Writer {
      */
     protected void writeSimpleName(CharSequence simpleName) throws IOException {
         writer.append(simpleName);
+    }
+
+    /**
+     * Writes the given method name.
+     *
+     * @param methodName The method name to write.
+     */
+    protected void writeMethodName(CharSequence methodName) throws IOException {
+        writeSimpleName(methodName);
     }
 
     /**

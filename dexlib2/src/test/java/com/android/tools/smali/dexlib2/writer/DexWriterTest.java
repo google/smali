@@ -35,7 +35,10 @@ import com.google.common.collect.Iterables;
 import com.google.common.collect.Lists;
 import com.android.tools.smali.dexlib2.AnnotationVisibility;
 import com.android.tools.smali.dexlib2.Opcodes;
+import com.android.tools.smali.dexlib2.VersionMap;
 import com.android.tools.smali.dexlib2.dexbacked.DexBackedDexFile;
+import com.android.tools.smali.dexlib2.dexbacked.DexBuffer;
+import com.android.tools.smali.dexlib2.dexbacked.raw.HeaderItem;
 import com.android.tools.smali.dexlib2.iface.Annotation;
 import com.android.tools.smali.dexlib2.iface.AnnotationElement;
 import com.android.tools.smali.dexlib2.iface.ClassDef;
@@ -131,5 +134,46 @@ public class DexWriterTest {
         Assert.assertEquals(2, dbElements.size());
         Assert.assertEquals("blah", dbElements.get(0).getName());
         Assert.assertEquals("zabaglione", dbElements.get(1).getName());
+    }
+
+    @Test
+    public void testDex041And042Header() throws IOException {
+        int[][] cases = new int[][] {
+                {35, 41},
+                {36, 41},
+                {37, 41},
+                {38, 42},
+        };
+        for (int[] apiAndVersion : cases) {
+            int api = apiAndVersion[0];
+            int expectedVersion = apiAndVersion[1];
+            Assert.assertEquals(expectedVersion, VersionMap.mapApiToDexVersion(api));
+
+            ImmutableClassDef classDef = new ImmutableClassDef(
+                    "Lorg/test/Foo;", 0, "Ljava/lang/Object;", null, null, null, null, null);
+            MemoryDataStore dataStore = new MemoryDataStore();
+            Opcodes opcodes = Opcodes.forApi(api);
+            DexPool.writeTo(dataStore, new ImmutableDexFile(opcodes, ImmutableSet.of(classDef)));
+
+            byte[] buf = dataStore.getBuffer();
+            Assert.assertEquals(expectedVersion, HeaderItem.getVersion(buf, 0));
+            DexBuffer dexBuffer = new DexBuffer(buf);
+            int fileSize = dexBuffer.readSmallUint(HeaderItem.FILE_SIZE_OFFSET);
+            int headerSize = dexBuffer.readSmallUint(HeaderItem.HEADER_SIZE_OFFSET);
+            int dataSize = dexBuffer.readSmallUint(HeaderItem.DATA_SIZE_OFFSET);
+            int dataOffset = dexBuffer.readSmallUint(HeaderItem.DATA_START_OFFSET);
+            int containerSize = dexBuffer.readSmallUint(HeaderItem.CONTAINER_SIZE_OFFSET);
+            int headerOffset = dexBuffer.readSmallUint(HeaderItem.HEADER_OFFSET_OFFSET);
+
+            Assert.assertEquals(HeaderItem.V41_ITEM_SIZE, headerSize);
+            Assert.assertEquals(0, dataSize);
+            Assert.assertEquals(0, dataOffset);
+            Assert.assertEquals(fileSize, containerSize);
+            Assert.assertEquals(0, headerOffset);
+
+            DexBackedDexFile dexFile = new DexBackedDexFile(opcodes, buf);
+            Assert.assertEquals(1, dexFile.getClasses().size());
+        }
+        Assert.assertEquals(38, VersionMap.mapDexVersionToApi(42));
     }
 }

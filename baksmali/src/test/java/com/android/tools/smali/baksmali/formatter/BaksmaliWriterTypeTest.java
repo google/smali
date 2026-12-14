@@ -98,6 +98,20 @@ public class BaksmaliWriterTypeTest {
     }
 
     @Test
+    public void testWriteType_withDex042Chars() throws IOException {
+        Assert.assertEquals("Lmy/`class(name)+1`/`sub:type`;",
+                performWriteType("Lmy/class(name)+1/sub:type;"));
+        Assert.assertEquals("Lmy/`<class>`/`a>b`;",
+                performWriteType("Lmy/<class>/a>b;"));
+        Assert.assertEquals("Lmy/`\\u0001\\u0080\u200b\u2028\ufff0`/package;",
+                performWriteType("Lmy/\u0001\u0080\u200b\u2028\ufff0/package;"));
+        Assert.assertEquals("Lmy/`a\\bb\\tc\\nd\\fe\\rf\\`g\\\\h\\u007f`/package;",
+                performWriteType("Lmy/a\bb\tc\nd\fe\rf`g\\h\u007f/package;"));
+        Assert.assertEquals("Lmy/\ud800\udc00/package;",
+                performWriteType("Lmy/\ud800\udc00/package;"));
+    }
+
+    @Test
     public void testWriteType_invalid() throws IOException {
 
         assertWriteTypeFails("L;");
@@ -113,6 +127,12 @@ public class BaksmaliWriterTypeTest {
         assertWriteTypeFails("[L");
 
         assertWriteTypeFails("[L ");
+
+        assertWriteTypeFails("Lmy/a.b;");
+        assertWriteTypeFails("Lmy/a[b;");
+        assertWriteTypeFails("Lmy/a\u0000b;");
+        assertWriteTypeFails("Lmy/\ud800;");
+        assertWriteTypeFails("Lmy/\udc00;");
     }
 
     private void assertWriteTypeFails(String input) throws IOException {

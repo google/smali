@@ -96,6 +96,15 @@ import java.util.*;
     this.verboseErrors = verboseErrors;
   }
 
+  private void validateMethodName(CommonTree nameNode) throws SemanticException {
+    String name = nameNode.getText();
+    if (!name.equals("<init>") && !name.equals("<clinit>")
+        && (name.indexOf('<') != -1 || name.indexOf('>') != -1)) {
+      throw new SemanticException(input, nameNode,
+          "Method names may not contain '<' or '>' except for <init> and <clinit>: \%s", name);
+    }
+  }
+
   private byte parseRegister_nibble(String register)
       throws SemanticException {
     int totalMethodRegisters = $method::totalMethodRegisters;
@@ -522,6 +531,7 @@ method_prototype returns[ImmutableMethodProtoReference proto]
 method_name_and_prototype returns[String name, List<SmaliMethodParameter> parameters, String returnType]
   : SIMPLE_NAME method_prototype
   {
+    validateMethodName($SIMPLE_NAME);
     $name = $SIMPLE_NAME.text;
     $parameters = Lists.newArrayList();
 
@@ -586,6 +596,7 @@ method_handle_literal returns[ImmutableMethodHandleReference value]
 method_reference returns[ImmutableMethodReference methodReference]
   : reference_type_descriptor? SIMPLE_NAME method_prototype
   {
+    validateMethodName($SIMPLE_NAME);
     String type;
     if ($reference_type_descriptor.type == null) {
         type = classType;

@@ -43,6 +43,7 @@ import javax.annotation.Nullable;
 
 public class HeaderItem {
     public static final int ITEM_SIZE = 0x70;
+    public static final int V41_ITEM_SIZE = 0x78;
     public static final int MAGIC_SIZE = 8;
 
     private static final byte[] MAGIC_VALUE = new byte[] { 0x64, 0x65, 0x78, 0x0a, 0x00, 0x00, 0x00, 0x00 };
