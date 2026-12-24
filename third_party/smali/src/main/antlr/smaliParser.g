@@ -336,7 +336,8 @@ import com.android.tools.smali.dexlib2.Opcodes;
     else {
       txt = "<no text>";
     }
-    return "[@"+t.getTokenIndex()+","+ct.getStartIndex()+":"+ct.getStopIndex()+"='"+txt+"',<"+tokenNames[t.getType()]+">"+channelStr+","+t.getLine()+":"+t.getCharPositionInLine()+"]";
+    String typeStr = (t.getType() == Token.EOF) ? "EOF" : tokenNames[t.getType()];
+    return "[@"+t.getTokenIndex()+","+ct.getStartIndex()+":"+ct.getStopIndex()+"='"+txt+"',<"+typeStr+">"+channelStr+","+t.getLine()+":"+t.getCharPositionInLine()+"]";
   }
 
   public String getErrorHeader(RecognitionException e) {
